@@ -1,0 +1,10 @@
+
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "healthplatform",
+  "main": "./worker.js",
+  "compatibility_date": "2026-12-26",
+  "compatibility_flags": [
+    "nodejs_compat"
+  ]
+}

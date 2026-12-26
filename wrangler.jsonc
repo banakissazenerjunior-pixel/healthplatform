@@ -1,0 +1,8 @@
+{
+  "name": "healthplatform",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-12-01",
+  "d1_databases": [
+    { "binding": "DB", "database_name": "healthplatform-db", "database_id": "e2466261-36e6-4ec6-9476-0dd77f71bb34" }
+  ]
+}

@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="fr">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="robots" content="noindex, nofollow">
+    <title>Administration | Health Platform</title>
+    <link rel="stylesheet" href="style.css">
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23087E8B'/%3E%3Cpath d='M26 14h12v12h12v12H38v12H26V38H14V26h12z' fill='white'/%3E%3C/svg%3E">
+</head>
+
+<body>
+
+    <header class="header">
+        <div class="container header-content">
+            <a href="index.html" class="logo">HEALTH <span>PLATFORM</span></a>
+            <span class="admin-tag">Administration</span>
+        </div>
+    </header>
+
+    <main class="container admin-page">
+
+        <p class="legal-note" id="adminAvertissement" hidden></p>
+
+        <!-- Connexion -->
+        <section class="admin-section" id="adminConnexion">
+            <h1>Espace administrateur</h1>
+            <p>Connectez-vous avec un compte déjà créé sur le site. Seuls les comptes déclarés administrateurs ont accès aux outils.</p>
+            <form id="adminLoginForm" novalidate>
+                <div class="form-group">
+                    <label for="adminEmail">E-mail</label>
+                    <input type="email" id="adminEmail" autocomplete="username" required>
+                </div>
+                <div class="form-group">
+                    <label for="adminPassword">Mot de passe</label>
+                    <input type="password" id="adminPassword" autocomplete="current-password" required>
+                </div>
+                <button type="submit" class="btn btn-primary">Se connecter</button>
+                <p id="adminLoginMessage" role="alert"></p>
+            </form>
+        </section>
+
+        <!-- Compte connecté mais pas administrateur -->
+        <section class="admin-section" id="adminRefuse" hidden>
+            <h2>Ce compte n'est pas administrateur</h2>
+            <p>Pour le devenir, l'administrateur du site doit ajouter ce compte dans la base. Il suffit de lui communiquer l'adresse e-mail utilisée pour s'inscrire :</p>
+            <p><code id="adminUid"></code></p>
+            <button type="button" class="btn rdv-cancel" id="adminRefuseDeconnexion">Se déconnecter</button>
+        </section>
+
+        <!-- Outils -->
+        <div id="adminOutils" hidden>
+
+            <section class="admin-section">
+                <div class="admin-ligne">
+                    <h2>Compte administrateur</h2>
+                    <button type="button" class="btn rdv-cancel" id="adminDeconnexion">Se déconnecter</button>
+                </div>
+                <p id="adminQui"></p>
+            </section>
+
+            <section class="admin-section">
+                <h2>Données de démonstration</h2>
+                <p>Ajoute des médecins, pharmacies et médicaments <strong>fictifs</strong> pour essayer le site.
+                    Sans danger à répéter (les mêmes fiches sont simplement réécrites).</p>
+                <button type="button" class="btn btn-primary" id="adminSeed">Charger les données de démonstration</button>
+                <p id="adminSeedMessage" role="status"></p>
+            </section>
+
+            <section class="admin-section">
+                <h2>Paiements à valider</h2>
+                <p>Comparez la référence avec le SMS ou l'historique de votre compte Mobile Money avant de valider.</p>
+                <button type="button" class="btn rdv-cancel" id="adminPayActualiser">Actualiser</button>
+                <p id="adminPayMessage" role="status"></p>
+                <div id="adminPayListe" class="rdv-list"></div>
+            </section>
+
+            <section class="admin-section">
+                <h2>Activer un compte manuellement</h2>
+                <p>Pour un paiement en espèces (avec reçu) ou un compte offert.</p>
+                <form id="formActivation" novalidate>
+                    <div class="form-group"><label for="aEmail">E-mail du patient</label><input id="aEmail" type="email" required></div>
+                    <div class="form-group"><label for="aMotif">Motif</label>
+                        <select id="aMotif">
+                            <option value="especes">Paiement en espèces</option>
+                            <option value="offert">Compte offert</option>
+                        </select></div>
+                    <div class="form-group"><label for="aReference">N° du reçu (espèces)</label><input id="aReference" maxlength="40"></div>
+                    <div class="form-group"><label for="aMontant">Montant reçu en F (espèces)</label><input id="aMontant" type="number" min="0" step="1" inputmode="numeric"></div>
+                    <button type="submit" class="btn btn-primary">Activer</button>
+                    <p id="aMessage" role="status"></p>
+                </form>
+            </section>
+
+            <section class="admin-section">
+                <h2>Mot de passe oublié</h2>
+                <p>Génère un mot de passe temporaire (les sessions du patient sont fermées). Transmets-le-lui, il pourra le changer ensuite.</p>
+                <form id="formReinit" novalidate>
+                    <div class="form-group"><label for="reEmail">E-mail du patient</label><input id="reEmail" type="email" required></div>
+                    <button type="submit" class="btn btn-primary">Réinitialiser</button>
+                    <p id="reMessage" role="status"></p>
+                    <p>Mot de passe temporaire : <code id="reResultat">—</code></p>
+                </form>
+            </section>
+
+            <section class="admin-section">
+                <h2>Paramètres de paiement</h2>
+                <p>Ces informations s'affichent sur la page d'activation des patients.</p>
+                <form id="formReglages" novalidate>
+                    <div class="form-group"><label for="rMontant">Montant de l'activation (F)</label><input id="rMontant" type="number" min="1" step="1" inputmode="numeric"></div>
+                    <div class="form-group"><label for="rAirtel">Numéro Airtel Money</label><input id="rAirtel" maxlength="20" inputmode="tel"></div>
+                    <div class="form-group"><label for="rMoov">Numéro Moov Money</label><input id="rMoov" maxlength="20" inputmode="tel"></div>
+                    <div class="form-group"><label for="rNom">Nom du bénéficiaire</label><input id="rNom" maxlength="100"></div>
+                    <div class="form-group"><label for="rIterations">Solidité du chiffrement des mots de passe (10 000 à 100 000)</label>
+                        <input id="rIterations" type="number" min="10000" max="100000" step="1000" inputmode="numeric">
+                        <small>Si l'inscription ou la connexion échoue avec une erreur de calcul, baissez ce nombre.</small></div>
+                    <button type="submit" class="btn btn-primary">Enregistrer</button>
+                    <p id="rMessage" role="status"></p>
+                </form>
+            </section>
+
+            <section class="admin-section">
+                <h2>Demandes de rendez-vous</h2>
+                <button type="button" class="btn rdv-cancel" id="adminRdvActualiser">Actualiser</button>
+                <p id="adminRdvMessage" role="status"></p>
+                <div id="adminRdvListe" class="rdv-list"></div>
+            </section>
+
+            <section class="admin-section">
+                <h2>Ajouter un médecin</h2>
+                <form id="formMedecin" novalidate>
+                    <div class="form-group"><label for="mNom">Nom</label><input id="mNom" maxlength="100" required></div>
+                    <div class="form-group"><label for="mSpecialite">Spécialité</label><select id="mSpecialite"></select></div>
+                    <div class="form-group"><label for="mVille">Ville</label><select id="mVille"></select></div>
+                    <div class="form-group"><label for="mLieu">Cabinet / lieu</label><input id="mLieu" maxlength="150"></div>
+                    <div class="form-group"><label><input type="checkbox" id="mTele"> Téléconsultation possible</label></div>
+                    <button type="submit" class="btn btn-primary">Ajouter</button>
+                    <p id="mMessage" role="status"></p>
+                </form>
+            </section>
+
+            <section class="admin-section">
+                <h2>Ajouter une pharmacie</h2>
+                <form id="formPharmacie" novalidate>
+                    <div class="form-group"><label for="pNom">Nom</label><input id="pNom" maxlength="100" required></div>
+                    <div class="form-group"><label for="pVille">Ville</label><select id="pVille"></select></div>
+                    <div class="form-group"><label for="pAdresse">Adresse</label><input id="pAdresse" maxlength="150"></div>
+                    <div class="form-group"><label for="pTel">Téléphone</label><input id="pTel" maxlength="20" inputmode="tel"></div>
+                    <div class="form-group"><label><input type="checkbox" id="pGarde"> Pharmacie de garde</label></div>
+                    <button type="submit" class="btn btn-primary">Ajouter</button>
+                    <p id="pMessage" role="status"></p>
+                </form>
+            </section>
+
+            <section class="admin-section">
+                <h2>Ajouter un médicament</h2>
+                <form id="formMedicament" novalidate>
+                    <div class="form-group"><label for="dNom">Nom</label><input id="dNom" maxlength="100" required></div>
+                    <div class="form-group"><label for="dCategorie">Catégorie</label><input id="dCategorie" maxlength="100"></div>
+                    <div class="form-group"><label for="dDescription">Description</label><input id="dDescription" maxlength="300"></div>
+                    <button type="submit" class="btn btn-primary">Ajouter</button>
+                    <p id="dMessage" role="status"></p>
+                </form>
+            </section>
+
+            <section class="admin-section">
+                <h2>Disponibilité et prix</h2>
+                <form id="formStock" novalidate>
+                    <div class="form-group"><label for="sPharmacie">Pharmacie</label><select id="sPharmacie"></select></div>
+                    <div class="form-group"><label for="sMedicament">Médicament</label><select id="sMedicament"></select></div>
+                    <div class="form-group"><label for="sStatut">Disponibilité</label>
+                        <select id="sStatut">
+                            <option value="a_confirmer">À confirmer</option>
+                            <option value="disponible">Disponible</option>
+                            <option value="indisponible">Indisponible</option>
+                        </select></div>
+                    <div class="form-group"><label for="sPrix">Prix (FCFA)</label><input id="sPrix" type="number" min="0" step="1" inputmode="numeric"></div>
+                    <div class="form-group"><label><input type="checkbox" id="sConfirme"> Prix confirmé par la pharmacie (sinon il ne sera pas publié)</label></div>
+                    <button type="submit" class="btn btn-primary">Enregistrer</button>
+                    <p id="sMessage" role="status"></p>
+                </form>
+            </section>
+
+        </div>
+    </main>
+
+    <script src="data.js"></script>
+    <script type="module" src="admin.js"></script>
+</body>
+
+</html>

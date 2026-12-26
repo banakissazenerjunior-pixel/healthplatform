@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="fr">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Changer le mot de passe de votre compte Health Platform.">
+    <title>Changer mon mot de passe | Health Platform</title>
+    <link rel="stylesheet" href="style.css">
+    <meta name="theme-color" content="#102A43">
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23087E8B'/%3E%3Cpath d='M26 14h12v12h12v12H38v12H26V38H14V26h12z' fill='white'/%3E%3C/svg%3E">
+</head>
+
+<body>
+    <a class="skip-link" href="#contenu">Aller au contenu</a>
+
+    <header class="header">
+        <div class="container header-content">
+
+            <a href="index.html" class="logo">
+                HEALTH <span>PLATFORM</span>
+            </a>
+
+            <button type="button" class="menu-toggle" id="menuToggle"
+                aria-label="Ouvrir le menu" aria-expanded="false"
+                aria-controls="navigation">
+                ☰
+            </button>
+
+            <nav class="navigation" id="navigation" aria-label="Navigation principale">
+                <a href="index.html">Accueil</a>
+                <a href="assistant.html">Assistant IA</a>
+                <a href="medecins.html">Médecins</a>
+                <a href="pharmacies.html">Pharmacies</a>
+                <a href="etablissements.html">Médicaments</a>
+                <a href="suivi.html">Mon suivi</a>
+
+                <a href="connexion.html" class="btn-login">Connexion</a>
+                <a href="inscription.html" class="btn-primary">Créer un compte</a>
+            </nav>
+
+        </div>
+    </header>
+
+    <main id="contenu" class="container activation-page">
+
+        <h1>Changer mon mot de passe</h1>
+        <p class="activation-intro">
+            Choisissez un nouveau mot de passe d'au moins 8 caractères, avec au moins une lettre et un chiffre.
+            Vos autres appareils seront déconnectés.
+        </p>
+
+        <section class="admin-section">
+            <p id="mdpEtat"></p>
+            <form id="mdpForm" novalidate>
+                <div class="form-group">
+                    <label for="mdpAncien">Mot de passe actuel</label>
+                    <input id="mdpAncien" type="password" autocomplete="current-password" required>
+                </div>
+                <div class="form-group">
+                    <label for="mdpNouveau">Nouveau mot de passe</label>
+                    <input id="mdpNouveau" type="password" autocomplete="new-password" required>
+                </div>
+                <div class="form-group">
+                    <label for="mdpConfirm">Confirmer le nouveau mot de passe</label>
+                    <input id="mdpConfirm" type="password" autocomplete="new-password" required>
+                </div>
+                <button type="submit" class="btn btn-primary">Modifier</button>
+                <p id="mdpMessage" role="alert"></p>
+            </form>
+            <p class="pay-note">Mot de passe oublié ? Contactez l'administrateur du site : il peut vous en attribuer un temporaire.</p>
+        </section>
+
+    </main>
+
+    <footer class="footer">
+        <div class="container footer-content">
+
+            <a href="index.html" class="logo">
+                HEALTH <span>PLATFORM</span>
+            </a>
+
+            <p>
+                © <span data-year>2026</span> Health Platform.
+                Tous droits réservés.
+            </p>
+
+            <p>
+                Une meilleure accessibilité aux soins,
+                grâce au numérique.
+            </p>
+
+            <div class="footer-links">
+                <a href="assistant.html">Assistant IA</a>
+                <a href="medecins.html">Médecins</a>
+                <a href="pharmacies.html">Pharmacies</a>
+                <a href="etablissements.html">Médicaments</a>
+                <a href="suivi.html">Mon suivi</a>
+                <a href="connexion.html">Connexion</a>
+                <a href="motdepasse.html">Mon mot de passe</a>
+                <a href="activation.html">Activer mon compte</a>
+                <a href="inscription.html">Créer un compte</a>
+                <a href="confidentialite.html">Confidentialité</a>
+            </div>
+
+        </div>
+    </footer>
+
+    <script type="module" src="backend.js"></script>
+    <script src="app.js"></script>
+</body>
+</html>

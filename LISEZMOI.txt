@@ -1,0 +1,6 @@
+Health Platform - fichiers du Worker (disposition "à plat", sans dossier).
+
+Mettre TOUS ces fichiers à la RACINE du dépôt GitHub :
+  worker.js, assets.js, validate.js, securite.js, demo.js, wrangler.jsonc
+
+Le fichier wrangler.jsonc doit dire "main": "worker.js" (pas src/worker.js).

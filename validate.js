@@ -166,6 +166,10 @@ export function validerReglages(c) {
             sortie[cle] = t;
         }
     }
+    if (c.mode_demo !== undefined) {
+        if (typeof c.mode_demo !== "boolean") return { erreur: "Mode démo invalide." };
+        sortie.mode_demo = c.mode_demo ? "1" : "0";
+    }
     if (c.pbkdf2_iterations !== undefined) {
         if (!(Number.isInteger(c.pbkdf2_iterations) && c.pbkdf2_iterations >= 10000 && c.pbkdf2_iterations <= 100000)) {
             return { erreur: "Itérations : un nombre entre 10 000 et 100 000." };

@@ -159,7 +159,8 @@ async function lireReglages(db) {
         numeroAirtel: r.numero_airtel || "",
         numeroMoov: r.numero_moov || "",
         beneficiaire: r.beneficiaire || "",
-        iterations: Math.min(100000, Math.max(1000, parseInt(r.pbkdf2_iterations, 10) || 100000))
+        iterations: Math.min(100000, Math.max(1000, parseInt(r.pbkdf2_iterations, 10) || 100000)),
+        modeDemo: r.mode_demo === "1"
     };
 }
 
@@ -167,9 +168,12 @@ async function etatCompte(db, uid) {
     const l = await db.prepare(
         `SELECT (SELECT count(*) FROM admins WHERE user_id = ?1) AS adm,
                 (SELECT count(*) FROM paiements WHERE user_id = ?1 AND statut = 'valide') AS ok,
-                (SELECT count(*) FROM paiements WHERE user_id = ?1 AND statut = 'en_attente') AS att`
+                (SELECT count(*) FROM paiements WHERE user_id = ?1 AND statut = 'en_attente') AS att,
+                (SELECT valeur FROM reglages WHERE cle = 'mode_demo') AS demo`
     ).bind(uid).first();
-    return { compteActif: l.adm > 0 || l.ok > 0, paiementEnAttente: l.att > 0 };
+    /* Mode démo (réglage admin) : tout compte connecté a accès à tout, sans paiement */
+    const demo = l.demo === "1";
+    return { compteActif: demo || l.adm > 0 || l.ok > 0, paiementEnAttente: l.att > 0, modeDemo: demo };
 }
 
 /* À utiliser sur TOUTE fonctionnalité réservée aux comptes activés */
@@ -224,7 +228,7 @@ async function inscription(ctx) {
     }
 
     const jeton = await ouvrirSession(db, id);
-    return json(201, { utilisateur: Object.assign({}, lots[0].results[0], { compteActif: false, paiementEnAttente: false }) },
+    return json(201, { utilisateur: Object.assign({}, lots[0].results[0], await etatCompte(db, id)) },
         { "Set-Cookie": cookieSession(jeton, ctx.request, DUREE_SESSION_JOURS * 24 * 3600) });
 }
 
@@ -582,7 +586,7 @@ async function adminDemo(ctx) {
 
 async function paiementInfos(ctx) {
     const r = await lireReglages(ctx.env.DB);
-    return json(200, { montant: r.montant, numeroAirtel: r.numeroAirtel, numeroMoov: r.numeroMoov, beneficiaire: r.beneficiaire });
+    return json(200, { montant: r.montant, numeroAirtel: r.numeroAirtel, numeroMoov: r.numeroMoov, beneficiaire: r.beneficiaire, modeDemo: r.modeDemo });
 }
 
 async function paiementStatut(ctx) {

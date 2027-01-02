@@ -239,3 +239,71 @@ export function validerReinitialisation(corps) {
     const email = texte((corps || {}).email, 254).toLowerCase();
     return EMAIL.test(email) ? { valeur: { email } } : { erreur: "E-mail invalide." };
 }
+
+/* ---------- Comptes professionnels (pharmacies, médecins/spécialistes) ---------- */
+
+const NUMERO_PRO = /^[A-Za-z0-9][A-Za-z0-9 ./_-]{2,39}$/;
+
+export function validerInscriptionPro(corps) {
+    const c = corps || {};
+    if (["pharmacie", "specialiste"].indexOf(c.type) === -1) return { erreur: "Type de compte invalide.", champ: "type" };
+    const nom = texte(c.nom, 100);
+    const prenom = texte(c.prenom, 100);
+    const telephone = texte(c.telephone, 20);
+    const structure = texte(c.structure, 100);
+    const adresse = texte(c.adresse, 150);
+    const numeroPro = texte(c.numeroPro, 40);
+    const email = texte(c.email, 254).toLowerCase();
+
+    if (!nom) return { erreur: "Veuillez saisir le nom du responsable.", champ: "nom" };
+    if (!prenom) return { erreur: "Veuillez saisir le prénom du responsable.", champ: "prenom" };
+    if (!telephoneValide(telephone)) return { erreur: "Veuillez saisir un numéro de téléphone valide.", champ: "telephone" };
+    if (!EMAIL.test(email)) return { erreur: "Veuillez saisir une adresse e-mail valide.", champ: "email" };
+    if (structure.length < 2) {
+        return { erreur: c.type === "pharmacie" ? "Veuillez saisir le nom de la pharmacie." : "Veuillez saisir le nom du cabinet ou de la structure.", champ: "structure" };
+    }
+    if (VILLES.indexOf(c.ville) === -1) return { erreur: "Veuillez choisir une ville.", champ: "ville" };
+    if (c.type === "pharmacie" && adresse.length < 3) return { erreur: "Veuillez saisir l'adresse de la pharmacie.", champ: "adresse" };
+    let specialite = null;
+    if (c.type === "specialiste") {
+        if (SPECIALITES.indexOf(c.specialite) === -1) return { erreur: "Veuillez choisir une spécialité.", champ: "specialite" };
+        specialite = c.specialite;
+    }
+    if (!NUMERO_PRO.test(numeroPro)) {
+        return { erreur: c.type === "pharmacie" ? "Veuillez saisir votre numéro d'agrément (3 à 40 caractères)." : "Veuillez saisir votre numéro d'ordre (3 à 40 caractères).", champ: "numeroPro" };
+    }
+    if (!motDePasseValide(c.password)) return { erreur: MESSAGE_MOT_DE_PASSE, champ: "password" };
+    if (c.conditions !== true) return { erreur: "Veuillez accepter les conditions d'utilisation.", champ: "conditions" };
+
+    return { valeur: { type: c.type, nom, prenom, telephone, email, password: c.password, structure, ville: c.ville, adresse: adresse || null, specialite, numeroPro } };
+}
+
+export function validerMajPharmacieProfil(c) {
+    c = c || {};
+    const adresse = texte(c.adresse, 150);
+    const tel = optionnel(c.telephone, 8, 20);
+    if (adresse.length < 3) return { erreur: "Veuillez saisir l'adresse." };
+    if (!tel.ok) return { erreur: "Téléphone : entre 8 et 20 caractères." };
+    return { valeur: { adresse, telephone: tel.valeur, garde: c.garde === true ? 1 : 0 } };
+}
+
+export function validerMajMedecinProfil(c) {
+    c = c || {};
+    return { valeur: { lieu: texte(c.lieu, 150), teleconsultation: c.teleconsultation === true ? 1 : 0 } };
+}
+
+export function validerStockPro(c) {
+    c = c || {};
+    if (typeof c.medicamentId !== "string" || !UUID.test(c.medicamentId)) return { erreur: "Médicament invalide." };
+    if (STATUTS_STOCK.indexOf(c.statut) === -1) return { erreur: "Disponibilité invalide." };
+    const confirme = c.prixConfirme === true;
+    if (confirme && !(Number.isInteger(c.prix) && c.prix >= 0 && c.prix <= 100000000)) return { erreur: "Indiquez un prix entier pour le confirmer." };
+    return { valeur: { medicamentId: c.medicamentId, statut: c.statut, prix: confirme ? c.prix : null, prixConfirme: confirme ? 1 : 0 } };
+}
+
+export function validerDecisionPro(c) {
+    c = c || {};
+    const note = typeof c.note === "string" ? c.note.trim().slice(0, 200) : "";
+    if (["valider", "refuser", "suspendre"].indexOf(c.decision) === -1) return { erreur: "Décision invalide." };
+    return { valeur: { decision: c.decision, note } };
+}

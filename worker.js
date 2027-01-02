@@ -169,11 +169,30 @@ async function etatCompte(db, uid) {
         `SELECT (SELECT count(*) FROM admins WHERE user_id = ?1) AS adm,
                 (SELECT count(*) FROM paiements WHERE user_id = ?1 AND statut = 'valide') AS ok,
                 (SELECT count(*) FROM paiements WHERE user_id = ?1 AND statut = 'en_attente') AS att,
-                (SELECT valeur FROM reglages WHERE cle = 'mode_demo') AS demo`
+                (SELECT valeur FROM reglages WHERE cle = 'mode_demo') AS demo,
+                (SELECT type FROM professionnels WHERE user_id = ?1) AS pro_type,
+                (SELECT statut FROM professionnels WHERE user_id = ?1) AS pro_statut,
+                (SELECT note FROM professionnels WHERE user_id = ?1) AS pro_note`
     ).bind(uid).first();
     /* Mode démo (réglage admin) : tout compte connecté a accès à tout, sans paiement */
     const demo = l.demo === "1";
-    return { compteActif: demo || l.adm > 0 || l.ok > 0, paiementEnAttente: l.att > 0, modeDemo: demo };
+    return {
+        compteActif: demo || l.adm > 0 || l.ok > 0,
+        paiementEnAttente: l.att > 0,
+        modeDemo: demo,
+        role: l.adm > 0 ? "admin" : (l.pro_type || "patient"),
+        statutPro: l.pro_type ? { type: l.pro_type, statut: l.pro_statut, note: l.pro_note } : null
+    };
+}
+
+/* Un professionnel n'a pas de date de naissance ni de sexe : on ne montre pas les valeurs neutres */
+function presenter(ligne, etat) {
+    const u = Object.assign({}, ligne, etat);
+    if (etat.role === "pharmacie" || etat.role === "specialiste") {
+        u.dateNaissance = "";
+        u.sexe = "";
+    }
+    return u;
 }
 
 /* À utiliser sur TOUTE fonctionnalité réservée aux comptes activés */
@@ -196,7 +215,7 @@ async function moi(ctx) {
     if (!u) return json(200, { utilisateur: null });
     const ligne = await ctx.env.DB.prepare(`SELECT ${COLONNES_UTILISATEUR} FROM users WHERE id = ?`).bind(u.uid).first();
     if (!ligne) return json(200, { utilisateur: null });
-    return json(200, { utilisateur: Object.assign({}, ligne, await etatCompte(ctx.env.DB, u.uid)) });
+    return json(200, { utilisateur: presenter(ligne, await etatCompte(ctx.env.DB, u.uid)) });
 }
 
 async function inscription(ctx) {
@@ -264,7 +283,7 @@ async function connexion(ctx) {
     const utilisateur = Object.assign({}, ligne);
     delete utilisateur.empreinte;
     const jeton = await ouvrirSession(db, ligne.id);
-    return json(200, { utilisateur: Object.assign(utilisateur, await etatCompte(db, ligne.id)) },
+    return json(200, { utilisateur: presenter(utilisateur, await etatCompte(db, ligne.id)) },
         { "Set-Cookie": cookieSession(jeton, ctx.request, DUREE_SESSION_JOURS * 24 * 3600) });
 }
 
@@ -719,12 +738,244 @@ async function adminReinitialiserMotDePasse(ctx) {
     return json(200, { motDePasseTemporaire: temporaire });
 }
 
+/* ---------- Comptes professionnels : pharmacies et médecins/spécialistes ---------- */
+
+async function inscriptionPro(ctx) {
+    const db = ctx.env.DB;
+    const verif = v.validerInscriptionPro(await lireJson(ctx.request));
+    if (verif.erreur) return json(400, { erreur: verif.erreur, champs: [verif.champ] });
+    const d = verif.valeur;
+
+    const cleIp = "reg:ip:" + adresseIp(ctx.request);
+    if (await estBloque(db, cleIp, 10, 3600 * 1000)) return json(429, { erreur: "Trop d'inscriptions depuis cette connexion. Réessayez plus tard." });
+    await noterTentative(db, cleIp, 3600 * 1000);
+
+    const { iterations } = await lireReglages(db);
+    const empreinte = await sec.hasherMotDePasse(d.password, iterations);
+    const id = crypto.randomUUID();
+
+    let lots;
+    try {
+        lots = await db.batch([
+            db.prepare(
+                `INSERT INTO users (id, nom, prenom, email, telephone, date_naissance, sexe)
+                 VALUES (?, ?, ?, ?, ?, '1900-01-01', 'non_precise') RETURNING ${COLONNES_UTILISATEUR}`
+            ).bind(id, d.nom, d.prenom, d.email, d.telephone),
+            db.prepare("INSERT INTO identifiants (user_id, mot_de_passe) VALUES (?, ?)").bind(id, empreinte),
+            db.prepare(
+                `INSERT INTO professionnels (user_id, type, structure, ville, adresse, specialite, numero_pro)
+                 VALUES (?, ?, ?, ?, ?, ?, ?)`
+            ).bind(id, d.type, d.structure, d.ville, d.adresse, d.specialite, d.numeroPro)
+        ]);
+    } catch (erreur) {
+        if (estViolationUnicite(erreur)) return json(409, { erreur: "Un compte existe déjà avec cette adresse e-mail.", champs: ["email"] });
+        throw erreur;
+    }
+
+    const jeton = await ouvrirSession(db, id);
+    return json(201, { utilisateur: presenter(lots[0].results[0], await etatCompte(db, id)) },
+        { "Set-Cookie": cookieSession(jeton, ctx.request, DUREE_SESSION_JOURS * 24 * 3600) });
+}
+
+/* Le professionnel connecté. type / valide : restrictions demandées par la fonction appelée. */
+async function proActuel(ctx, options) {
+    const o = options || {};
+    const u = await exigerUtilisateur(ctx);
+    const p = await ctx.env.DB.prepare("SELECT * FROM professionnels WHERE user_id = ?").bind(u.uid).first();
+    if (!p) throw new ErreurHttp(403, "Réservé aux comptes professionnels.");
+    if (o.type && p.type !== o.type) throw new ErreurHttp(403, "Cette fonction ne correspond pas à votre type de compte.");
+    if (o.valide && p.statut !== "valide") {
+        throw new ErreurHttp(403, p.statut === "refuse" ? "Votre demande n'a pas été acceptée." : "Votre compte est en attente de validation par l'administrateur.", "pro_non_valide");
+    }
+    return { u, p };
+}
+
+async function proMoi(ctx) {
+    const { p } = await proActuel(ctx);
+    const pro = { type: p.type, statut: p.statut, note: p.note, structure: p.structure, ville: p.ville, adresse: p.adresse, specialite: p.specialite, numeroPro: p.numero_pro };
+    let fiche = null;
+    if (p.statut === "valide" && p.fiche_id) {
+        fiche = p.type === "pharmacie"
+            ? await ctx.env.DB.prepare("SELECT id, nom, ville, adresse, telephone, garde FROM pharmacies WHERE id = ?").bind(p.fiche_id).first()
+            : await ctx.env.DB.prepare("SELECT id, nom, specialite, ville, lieu, teleconsultation FROM doctors WHERE id = ?").bind(p.fiche_id).first();
+        if (fiche && p.type === "pharmacie") fiche.garde = fiche.garde === 1;
+        if (fiche && p.type === "specialiste") fiche.teleconsultation = fiche.teleconsultation === 1;
+    }
+    return json(200, { pro, fiche: fiche || null });
+}
+
+async function proMajPharmacie(ctx) {
+    const { p } = await proActuel(ctx, { type: "pharmacie", valide: true });
+    const verif = v.validerMajPharmacieProfil(await lireJson(ctx.request));
+    if (verif.erreur) return json(400, { erreur: verif.erreur });
+    const d = verif.valeur;
+    await ctx.env.DB.prepare("UPDATE pharmacies SET adresse = ?, telephone = ?, garde = ? WHERE id = ?").bind(d.adresse, d.telephone, d.garde, p.fiche_id).run();
+    return json(200, { ok: true });
+}
+
+async function proStock(ctx) {
+    const { p } = await proActuel(ctx, { type: "pharmacie", valide: true });
+    const { results } = await ctx.env.DB.prepare(
+        `SELECT m.id, m.nom, m.categorie, s.statut, s.prix_confirme, CASE WHEN s.prix_confirme = 1 THEN s.prix END AS prix
+         FROM medicaments m LEFT JOIN stock s ON s.medicament_id = m.id AND s.pharmacie_id = ?
+         ORDER BY m.nom`
+    ).bind(p.fiche_id).all();
+    return json(200, { medicaments: results.map(function (m) {
+        return { id: m.id, nom: m.nom, categorie: m.categorie, statut: m.statut || null, prix: m.prix, prixConfirme: m.prix_confirme === 1 };
+    }) });
+}
+
+async function proMajStock(ctx) {
+    const { p } = await proActuel(ctx, { type: "pharmacie", valide: true });
+    const verif = v.validerStockPro(await lireJson(ctx.request));
+    if (verif.erreur) return json(400, { erreur: verif.erreur });
+    const d = verif.valeur;
+    try {
+        /* la pharmacie vient de la SESSION, jamais de la requête : impossible de toucher le stock d'une autre */
+        await ctx.env.DB.prepare(
+            `INSERT INTO stock (pharmacie_id, medicament_id, statut, prix, prix_confirme) VALUES (?, ?, ?, ?, ?)
+             ON CONFLICT (pharmacie_id, medicament_id) DO UPDATE SET
+                 statut = excluded.statut, prix = excluded.prix, prix_confirme = excluded.prix_confirme,
+                 updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`
+        ).bind(p.fiche_id, d.medicamentId, d.statut, d.prix, d.prixConfirme).run();
+        return json(200, { ok: true });
+    } catch (e) {
+        if (/FOREIGN KEY/i.test(String(e.message))) return json(400, { erreur: "Médicament introuvable." });
+        throw e;
+    }
+}
+
+async function proMajMedecin(ctx) {
+    const { p } = await proActuel(ctx, { type: "specialiste", valide: true });
+    const verif = v.validerMajMedecinProfil(await lireJson(ctx.request));
+    if (verif.erreur) return json(400, { erreur: verif.erreur });
+    await ctx.env.DB.prepare("UPDATE doctors SET lieu = ?, teleconsultation = ? WHERE id = ?").bind(verif.valeur.lieu, verif.valeur.teleconsultation, p.fiche_id).run();
+    return json(200, { ok: true });
+}
+
+async function proRendezVous(ctx) {
+    const { p } = await proActuel(ctx, { type: "specialiste", valide: true });
+    const { results } = await ctx.env.DB.prepare(
+        `SELECT r.id, r.date_rdv AS dateRdv, r.statut, r.motif, u.prenom, u.nom AS patientNom, u.telephone
+         FROM rendez_vous r JOIN users u ON u.id = r.user_id
+         WHERE r.doctor_id = ? ORDER BY r.date_rdv DESC LIMIT 200`
+    ).bind(p.fiche_id).all();
+    return json(200, { rendezVous: results });
+}
+
+async function proStatutRendezVous(ctx) {
+    const { p } = await proActuel(ctx, { type: "specialiste", valide: true });
+    const id = ctx.params[0];
+    if (!v.UUID.test(id)) return json(404, { erreur: "Rendez-vous introuvable." });
+    const verif = v.validerStatutRendezVous(await lireJson(ctx.request));
+    if (verif.erreur) return json(400, { erreur: verif.erreur });
+    /* seulement les demandes adressées à CE médecin */
+    const ligne = await ctx.env.DB.prepare("UPDATE rendez_vous SET statut = ? WHERE id = ? AND doctor_id = ? RETURNING id").bind(verif.valeur, id, p.fiche_id).first();
+    if (!ligne) return json(404, { erreur: "Rendez-vous introuvable." });
+    return json(200, { ok: true });
+}
+
+/* ---------- Administration : tableau de bord et validation des professionnels ---------- */
+
+async function adminResume(ctx) {
+    await exigerAdmin(ctx);
+    const l = await ctx.env.DB.prepare(
+        `SELECT (SELECT count(*) FROM paiements WHERE statut = 'en_attente') AS paiements,
+                (SELECT count(*) FROM professionnels WHERE statut = 'en_attente') AS professionnels,
+                (SELECT count(*) FROM rendez_vous WHERE statut = 'demande') AS rendezVous,
+                (SELECT count(*) FROM users WHERE id NOT IN (SELECT user_id FROM professionnels) AND id NOT IN (SELECT user_id FROM admins)) AS patients,
+                (SELECT count(*) FROM professionnels WHERE statut = 'valide') AS professionnelsValides`
+    ).first();
+    return json(200, l);
+}
+
+async function adminProfessionnels(ctx) {
+    await exigerAdmin(ctx);
+    const { results } = await ctx.env.DB.prepare(
+        `SELECT p.user_id AS userId, p.type, p.statut, p.note, p.structure, p.ville, p.adresse, p.specialite, p.numero_pro AS numeroPro,
+                p.created_at AS creeLe, u.prenom, u.nom, u.email, u.telephone
+         FROM professionnels p JOIN users u ON u.id = p.user_id
+         ORDER BY CASE p.statut WHEN 'en_attente' THEN 0 ELSE 1 END, p.created_at DESC LIMIT 200`
+    ).all();
+    return json(200, { professionnels: results });
+}
+
+async function adminDecisionPro(ctx) {
+    const admin = await exigerAdmin(ctx);
+    const userId = ctx.params[0];
+    if (!v.UUID.test(userId)) return json(404, { erreur: "Compte introuvable." });
+    const verif = v.validerDecisionPro(await lireJson(ctx.request));
+    if (verif.erreur) return json(400, { erreur: verif.erreur });
+    const { decision, note } = verif.valeur;
+    const db = ctx.env.DB;
+
+    const p = await db.prepare(
+        `SELECT p.*, u.nom AS resp_nom, u.prenom AS resp_prenom, u.telephone AS resp_tel
+         FROM professionnels p JOIN users u ON u.id = p.user_id WHERE p.user_id = ?`
+    ).bind(userId).first();
+    if (!p) return json(404, { erreur: "Compte professionnel introuvable." });
+
+    const maintenant = maintenantIso();
+    const tableFiche = p.type === "pharmacie" ? "pharmacies" : "doctors";
+
+    if (decision === "refuser") {
+        if (p.statut !== "en_attente") return json(409, { erreur: "Cette demande a déjà été traitée." });
+        await db.prepare("UPDATE professionnels SET statut = 'refuse', note = ?, valide_par = ?, decide_le = ? WHERE user_id = ?").bind(note || null, admin.uid, maintenant, userId).run();
+        return json(200, { ok: true });
+    }
+
+    if (decision === "suspendre") {
+        if (p.statut !== "valide") return json(409, { erreur: "Seul un compte validé peut être suspendu." });
+        const lots = [db.prepare("UPDATE professionnels SET statut = 'refuse', note = ?, valide_par = ?, decide_le = ? WHERE user_id = ?").bind(note || "Compte suspendu", admin.uid, maintenant, userId)];
+        if (p.fiche_id) lots.push(db.prepare(`UPDATE ${tableFiche} SET actif = 0 WHERE id = ?`).bind(p.fiche_id));
+        await db.batch(lots);
+        return json(200, { ok: true });
+    }
+
+    /* valider */
+    if (p.statut === "valide") return json(409, { erreur: "Ce compte est déjà validé." });
+
+    /* Déjà relié à une fiche (compte suspendu puis réactivé) */
+    if (p.fiche_id) {
+        await db.batch([
+            db.prepare(`UPDATE ${tableFiche} SET actif = 1 WHERE id = ?`).bind(p.fiche_id),
+            db.prepare("UPDATE professionnels SET statut = 'valide', note = NULL, valide_par = ?, decide_le = ? WHERE user_id = ?").bind(admin.uid, maintenant, userId)
+        ]);
+        return json(200, { ok: true });
+    }
+
+    const nomFiche = p.type === "pharmacie" ? p.structure : ("Dr " + p.resp_prenom + " " + p.resp_nom).slice(0, 100);
+    const existante = await db.prepare(`SELECT id FROM ${tableFiche} WHERE nom = ? AND ville = ?`).bind(nomFiche, p.ville).first();
+
+    let ficheId;
+    const lots = [];
+    if (existante) {
+        /* Une fiche créée par l'administrateur existe déjà : on la relie, sauf si un autre compte la possède */
+        const prise = await db.prepare("SELECT 1 AS ok FROM professionnels WHERE fiche_id = ?").bind(existante.id).first();
+        if (prise) return json(409, { erreur: "Une fiche « " + nomFiche + " » existe déjà et appartient à un autre compte." });
+        ficheId = existante.id;
+        lots.push(db.prepare(`UPDATE ${tableFiche} SET actif = 1 WHERE id = ?`).bind(ficheId));
+    } else {
+        ficheId = crypto.randomUUID();
+        if (p.type === "pharmacie") {
+            lots.push(db.prepare("INSERT INTO pharmacies (id, nom, ville, adresse, telephone, garde) VALUES (?, ?, ?, ?, ?, 0)").bind(ficheId, nomFiche, p.ville, p.adresse, p.resp_tel));
+        } else {
+            const lieu = (p.structure + (p.adresse ? " – " + p.adresse : "")).slice(0, 150);
+            lots.push(db.prepare("INSERT INTO doctors (id, nom, specialite, ville, lieu, teleconsultation) VALUES (?, ?, ?, ?, ?, 0)").bind(ficheId, nomFiche, p.specialite, p.ville, lieu));
+        }
+    }
+    lots.push(db.prepare("UPDATE professionnels SET statut = 'valide', note = NULL, fiche_id = ?, valide_par = ?, decide_le = ? WHERE user_id = ?").bind(ficheId, admin.uid, maintenant, userId));
+    await db.batch(lots);
+    return json(200, { ok: true });
+}
+
 /* ---------- Aiguillage ---------- */
 
 const ROUTES = [
     ["GET",  /^\/api\/health$/, async function (ctx) { await ctx.env.DB.prepare("SELECT 1").first(); return json(200, { ok: true }); }],
     ["GET",  /^\/api\/auth\/me$/, moi],
     ["POST", /^\/api\/auth\/register$/, inscription],
+    ["POST", /^\/api\/auth\/register-pro$/, inscriptionPro],
     ["POST", /^\/api\/auth\/login$/, connexion],
     ["POST", /^\/api\/auth\/logout$/, deconnexion],
     ["POST", /^\/api\/auth\/password$/, changerMotDePasse],
@@ -751,7 +1002,17 @@ const ROUTES = [
     ["GET",  /^\/api\/admin\/settings$/, adminReglages],
     ["POST", /^\/api\/admin\/settings$/, adminMajReglages],
     ["POST", /^\/api\/admin\/accounts\/activate$/, adminActiverCompte],
-    ["POST", /^\/api\/admin\/accounts\/reset-password$/, adminReinitialiserMotDePasse]
+    ["POST", /^\/api\/admin\/accounts\/reset-password$/, adminReinitialiserMotDePasse],
+    ["GET",  /^\/api\/pro\/me$/, proMoi],
+    ["POST", /^\/api\/pro\/pharmacy$/, proMajPharmacie],
+    ["GET",  /^\/api\/pro\/stock$/, proStock],
+    ["POST", /^\/api\/pro\/stock$/, proMajStock],
+    ["POST", /^\/api\/pro\/doctor$/, proMajMedecin],
+    ["GET",  /^\/api\/pro\/appointments$/, proRendezVous],
+    ["POST", /^\/api\/pro\/appointments\/([^/]+)\/status$/, proStatutRendezVous],
+    ["GET",  /^\/api\/admin\/summary$/, adminResume],
+    ["GET",  /^\/api\/admin\/professionals$/, adminProfessionnels],
+    ["POST", /^\/api\/admin\/professionals\/([^/]+)\/decision$/, adminDecisionPro]
 ];
 
 async function api(request, env, url) {
